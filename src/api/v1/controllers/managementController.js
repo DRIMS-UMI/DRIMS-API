@@ -2547,7 +2547,8 @@ export const assignStudentsToSupervisor = async (req, res, next) => {
                 // Assign supervisor
                 await tx.student.update({
                     where: { id: studentId },
-                    data: { supervisors: { connect: { id: supervisorId } } }
+                    // Only students without a supervisor reach here, so this is their first assignment
+                    data: { supervisors: { connect: { id: supervisorId } }, supervisorAssignedAt: new Date() }
                 });
             }
         }, { timeout: 15000 });

@@ -7675,7 +7675,9 @@ export const assignStudentsToSupervisor = async (req, res, next) => {
         where: { id: studentId },
         data: {
           supervisorRoles: updatedRolesMap,
-          supervisors: { connect: { id: supervisorId } }
+          supervisors: { connect: { id: supervisorId } },
+          // Only students without a supervisor reach here, so this is their first assignment
+          supervisorAssignedAt: new Date(),
         },
       });
     });

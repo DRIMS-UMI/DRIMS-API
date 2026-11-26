@@ -235,6 +235,7 @@ model student {
   supervisorIds        String[]       @db.ObjectId
   supervisors          supervisor[]     @relation(fields: [supervisorIds], references:[id])
   supervisorRoles      Json?          // Maps supervisorId to role e.g. {"id": "MAIN"}
+  supervisorAssignedAt DateTime?      // When the student first got a supervisor (not recorded before Nov 2026)
   
   books                book[]         
   researchRequests     researchRequest[] // Research requests made by the student

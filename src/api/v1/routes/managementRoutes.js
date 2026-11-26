@@ -144,6 +144,7 @@ import {
 } from '../controllers/managementController.js';
 import { getSystemReport, createBackupRecord } from '../controllers/systemReportController.js';
 import { adminSendStudentPasswordReset } from '../controllers/studentPasswordResetController.js';
+import { getSubmissionsSummary } from '../controllers/submissionsReportController.js';
 import { getEvaluationAnalytics, getDetailedEvaluations, updateResearchRequest, getAllResearchRequests, addStudentToGraduation, resetPassword, requestPasswordReset, getNotifications, getAllStudentsStatusReport, getStudentStatusReport, getProgressTrends, getStatusStatistics, getDashboardStats, updateSenateApprovalDate, updateResultsSentDate, updateResultsApprovalDate, updateComplianceReportDate, updateMinutesSentDate, getBookVivas, getAllPanelists, addNewPanelist, scheduleViva, recordVivaVerdict, getGraduationStatistics } from "../controllers/managementEvaluationController.js"
 
 const memoryStorage = multer.memoryStorage();
@@ -328,6 +329,7 @@ router.put('/students/:studentId/senate-approval', authenticateToken, authorizeR
 
 // Overdue documents route
 router.get('/documents/overdue', authenticateToken, authorizeRoles('SUPERADMIN', 'RESEARCH_ADMIN', 'AUDITOR'), getOverdueDocuments);
+router.get('/documents/submissions-summary', authenticateToken, authorizeRoles('SUPERADMIN', 'RESEARCH_ADMIN', 'AUDITOR'), getSubmissionsSummary);
 
 // Dashboard routes
 router.get('/dashboard/stats', authenticateToken, authorizeRoles('SUPERADMIN', 'RESEARCH_ADMIN', 'AUDITOR'), getDashboardStats);
