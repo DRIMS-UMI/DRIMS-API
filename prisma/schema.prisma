@@ -255,6 +255,25 @@ model student {
 
   // Supervisor Appointments
   supervisorAppointments supervisorAppointment[]
+
+  // Follow-up contacts recorded by staff (Document Submissions page)
+  contactLogs          studentContactLog[]
+}
+
+// One staff follow-up contact with a student (call, email, ...). History is kept;
+// only the person who recorded an entry can delete it, and only on the same day.
+model studentContactLog {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  student         student  @relation(fields: [studentId], references: [id])
+  studentId       String   @db.ObjectId
+  contactedAt     DateTime // when the contact happened (may be earlier than createdAt)
+  method          String   // CALL, EMAIL, SMS, WHATSAPP, IN_PERSON
+  note            String?
+  contactedById   String?  @db.ObjectId // user who recorded it
+  contactedByName String
+  createdAt       DateTime @default(now())
+
+  @@index([studentId])
 }
 
 model statusDefinition {
