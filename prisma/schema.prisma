@@ -258,6 +258,9 @@ model student {
 
   // Follow-up contacts recorded by staff (Document Submissions page)
   contactLogs          studentContactLog[]
+
+  // Support tickets opened while signed out that quoted this student's registration number
+  guestTickets         ticket[]       @relation("GuestTickets")
 }
 
 // One staff follow-up contact with a student (call, email, ...). History is kept;
@@ -1299,6 +1302,12 @@ model ticket {
   guestName       String?
   guestEmail      String?
   guestPhone      String?
+  // Registration number a signed-out student gives in the portal chat (CR-001), and the
+  // student record it matched, if any. guestStudentId is omitted from queries by default so
+  // a guest is never told whether a number exists (see utils/db.mjs).
+  guestRegistrationNumber String?
+  guestStudent    student?      @relation("GuestTickets", fields: [guestStudentId], references: [id])
+  guestStudentId  String?       @db.ObjectId
   // SHA-256 of the secret handed to a guest when they open a ticket; proves the guest owns it.
   // Omitted from every query by default (see utils/db.mjs).
   guestAccessTokenHash String?

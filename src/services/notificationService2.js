@@ -679,6 +679,8 @@ class NotificationService {
 
             const template = this.generateEmailTemplate({
                 ...notificationData,
+                // The template reads metadata fields; callers such as support tickets send none.
+                metadata: notificationData.metadata || {},
                 recipientName: recipientDetails.name
             });
 

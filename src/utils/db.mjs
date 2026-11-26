@@ -25,7 +25,7 @@ import { validateStatusTransition } from './statusValidator.js';
 const basePrisma = new PrismaClient({
   // Never return secrets unless a query explicitly opts in with omit: { field: false }
   omit: {
-    ticket: { guestAccessTokenHash: true },
+    ticket: { guestAccessTokenHash: true, guestStudentId: true },
     studentUser: { passwordResetTokenHash: true },
   },
 });

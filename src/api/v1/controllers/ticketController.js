@@ -9,9 +9,30 @@ const generateTicketNumber = async () => {
 };
 
 // Create a new support ticket
+// Registration numbers vary (e.g. 25/MBA/KLA/WKD/465, 21/MMSPAM/KLA/MAY/001), so the check is
+// deliberately loose: parts separated by "/", ending in a number.
+const REG_NO_PATTERN = /^[A-Z0-9-]+(\/[A-Z0-9-]+)+\/\d+$/;
+export const normalizeRegistrationNumber = (value) =>
+  typeof value === "string" ? value.toUpperCase().replace(/\s+/g, "").replace(/\\/g, "/") : "";
+
+// Admin views: the student record a guest's registration number matched (CR-001).
+const GUEST_STUDENT_SELECT = {
+  select: {
+    id: true,
+    fullName: true,
+    registrationNumber: true,
+    email: true,
+    phoneNumber: true,
+    school: { select: { name: true } },
+    supervisors: { select: { id: true, name: true, title: true } },
+  },
+};
+
 export const createTicket = async (req, res, next) => {
   try {
     const { subject, message, priority, source, guestName, guestEmail, guestPhone } = req.body;
+    let guestRegistrationNumber = null;
+    let guestStudentId = null;
     let creatorUserId = null;
     let creatorStudentId = null;
 
@@ -26,6 +47,28 @@ export const createTicket = async (req, res, next) => {
       const error = new Error("Guest email is required if not logged in");
       error.statusCode = 400;
       throw error;
+    }
+
+    // CR-001: a signed-out student must say who they are. Unknown numbers are still accepted
+    // (typos, students not yet imported) and flagged for support; the response never says
+    // whether the number matched a student.
+    if (!req.user && source === "STUDENT_PORTAL") {
+      guestRegistrationNumber = normalizeRegistrationNumber(req.body.guestRegistrationNumber);
+      if (!guestRegistrationNumber) {
+        const error = new Error("Registration number is required, e.g. 25/MBA/KLA/WKD/465");
+        error.statusCode = 400;
+        throw error;
+      }
+      if (guestRegistrationNumber.length > 40 || !REG_NO_PATTERN.test(guestRegistrationNumber)) {
+        const error = new Error("Enter your registration number in the format shown, e.g. 25/MBA/KLA/WKD/465");
+        error.statusCode = 400;
+        throw error;
+      }
+      const matched = await prisma.student.findFirst({
+        where: { registrationNumber: { equals: guestRegistrationNumber, mode: "insensitive" } },
+        select: { id: true },
+      });
+      guestStudentId = matched?.id || null;
     }
 
     const ticketNumber = await generateTicketNumber();
@@ -50,6 +93,8 @@ export const createTicket = async (req, res, next) => {
         guestName,
         guestEmail,
         guestPhone,
+        guestRegistrationNumber,
+        guestStudentId,
         guestAccessTokenHash: guestAccess?.hash,
         messages: {
           create: {
@@ -63,7 +108,7 @@ export const createTicket = async (req, res, next) => {
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
         creatorUser: { select: { id: true, name: true, email: true, phone: true } },
-        creatorStudent: { select: { id: true, fullName: true, email: true, student: { select: { phoneNumber: true } } } },
+        creatorStudent: { select: { id: true, fullName: true, email: true, student: { select: { phoneNumber: true, registrationNumber: true } } } },
         messages: {
           include: {
             senderAdmin: { select: { name: true } }
@@ -144,7 +189,8 @@ export const getTickets = async (req, res, next) => {
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
         creatorUser: { select: { id: true, name: true, email: true, phone: true } },
-        creatorStudent: { select: { id: true, fullName: true, email: true, student: { select: { phoneNumber: true } } } },
+        creatorStudent: { select: { id: true, fullName: true, email: true, student: { select: { phoneNumber: true, registrationNumber: true } } } },
+        guestStudent: GUEST_STUDENT_SELECT,
         messages: {
           select: {
             senderAdmin: { select: { name: true } }
@@ -174,7 +220,8 @@ export const getTicketById = async (req, res, next) => {
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
         creatorUser: { select: { id: true, name: true, email: true, phone: true } },
-        creatorStudent: { select: { id: true, fullName: true, email: true, student: { select: { phoneNumber: true } } } },
+        creatorStudent: { select: { id: true, fullName: true, email: true, student: { select: { phoneNumber: true, registrationNumber: true } } } },
+        guestStudent: GUEST_STUDENT_SELECT,
         messages: {
           orderBy: { createdAt: "asc" },
           include: {
