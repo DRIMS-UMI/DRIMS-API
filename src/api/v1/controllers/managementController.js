@@ -11025,6 +11025,41 @@ export const getReallocationStatistics = async (req, res, next) => {
 };
 
 // Controller for creating a new course
+/**
+ * A course's (or specialization's) school must be on the course's campus, and the department
+ * must belong to that school. Throws a 404/400 error with a message staff can act on.
+ */
+const assertSchoolPlacement = async ({ campusId, schoolId, departmentId }) => {
+    const school = await prisma.school.findUnique({
+        where: { id: schoolId },
+        select: { id: true, name: true, campusId: true, campus: { select: { name: true } } }
+    });
+    if (!school) {
+        const error = new Error('School not found');
+        error.statusCode = 404;
+        throw error;
+    }
+    if (campusId && school.campusId !== campusId) {
+        const campus = await prisma.campus.findUnique({ where: { id: campusId }, select: { name: true } });
+        const error = new Error(`${school.name} is on the ${school.campus?.name || 'another'} campus. Choose a school on the ${campus?.name || "course's"} campus.`);
+        error.statusCode = 400;
+        throw error;
+    }
+    if (departmentId) {
+        const department = await prisma.department.findUnique({ where: { id: departmentId }, select: { schoolId: true } });
+        if (!department) {
+            const error = new Error('Department not found');
+            error.statusCode = 404;
+            throw error;
+        }
+        if (department.schoolId !== schoolId) {
+            const error = new Error(`That department does not belong to ${school.name}. Choose one of its departments.`);
+            error.statusCode = 400;
+            throw error;
+        }
+    }
+};
+
 export const createCourse = async (req, res, next) => {
     try {
         const { code, title, description, campusId, directMasters, schoolId, departmentId, duration } = req.body;
@@ -11070,27 +11105,9 @@ export const createCourse = async (req, res, next) => {
             throw error;
         }
 
-        // Verify school and department exist if provided
-        if (schoolId) {
-            const school = await prisma.school.findUnique({
-                where: { id: schoolId }
-            });
-            if (!school) {
-                const error = new Error('School not found');
-                error.statusCode = 404;
-                throw error;
-            }
-        }
-
-        if (departmentId) {
-            const department = await prisma.department.findUnique({
-                where: { id: departmentId }
-            });
-            if (!department) {
-                const error = new Error('Department not found');
-                error.statusCode = 404;
-                throw error;
-            }
+        // Direct masters: the school must be on this campus and the department in that school
+        if (directMasters) {
+            await assertSchoolPlacement({ campusId, schoolId, departmentId });
         }
 
         // Create new course
@@ -11331,25 +11348,28 @@ export const updateCourse = async (req, res, next) => {
             }
         }
 
-        // Verify school and department exist if provided
-        if (schoolId) {
-            const school = await prisma.school.findUnique({
-                where: { id: schoolId }
-            });
-            if (!school) {
-                const error = new Error('School not found');
-                error.statusCode = 404;
-                throw error;
+        // Direct masters: check the school/department whenever the campus, school or department changes.
+        // Unchanged records are left alone so older entries can still be edited for other fields.
+        if (isDirectMasters) {
+            const newSchoolId = schoolId ?? existingCourse.schoolId;
+            const newDepartmentId = departmentId ?? existingCourse.departmentId;
+            const placementChanged = campusId !== existingCourse.campusId
+                || newSchoolId !== existingCourse.schoolId
+                || newDepartmentId !== existingCourse.departmentId
+                || !existingCourse.directMasters;
+            if (placementChanged) {
+                await assertSchoolPlacement({ campusId, schoolId: newSchoolId, departmentId: newDepartmentId });
             }
         }
 
-        if (departmentId) {
-            const department = await prisma.department.findUnique({
-                where: { id: departmentId }
+        // Moving a course to another campus would leave its specializations under the old campus's schools.
+        if (campusId !== existingCourse.campusId) {
+            const misplaced = await prisma.specialization.count({
+                where: { courseId: id, school: { campusId: { not: campusId } } }
             });
-            if (!department) {
-                const error = new Error('Department not found');
-                error.statusCode = 404;
+            if (misplaced > 0) {
+                const error = new Error(`This course has ${misplaced} specialization${misplaced === 1 ? '' : 's'} under schools on its current campus. Update or remove ${misplaced === 1 ? 'it' : 'them'} before moving the course to another campus.`);
+                error.statusCode = 400;
                 throw error;
             }
         }
@@ -11622,27 +11642,8 @@ export const createSpecialization = async (req, res, next) => {
             throw error;
         }
 
-        // Verify school exists
-        const school = await prisma.school.findUnique({
-            where: { id: schoolId }
-        });
-
-        if (!school) {
-            const error = new Error('School not found');
-            error.statusCode = 404;
-            throw error;
-        }
-
-        // Verify department exists
-        const department = await prisma.department.findUnique({
-            where: { id: departmentId }
-        });
-
-        if (!department) {
-            const error = new Error('Department not found');
-            error.statusCode = 404;
-            throw error;
-        }
+        // The school must be on the course's campus and the department in that school
+        await assertSchoolPlacement({ campusId: course.campusId, schoolId, departmentId });
 
         // Create specialization
         const specialization = await prisma.specialization.create({
@@ -11759,6 +11760,20 @@ export const updateSpecialization = async (req, res, next) => {
             const error = new Error('Specialization not found');
             error.statusCode = 404;
             throw error;
+        }
+
+        // Check campus/school/department whenever any of them changes (other edits leave older records alone)
+        const newCourseId = courseId !== undefined ? courseId : existingSpecialization.courseId;
+        const newSchoolId = schoolId !== undefined ? schoolId : existingSpecialization.schoolId;
+        const newDepartmentId = departmentId !== undefined ? departmentId : existingSpecialization.departmentId;
+        if (newCourseId !== existingSpecialization.courseId || newSchoolId !== existingSpecialization.schoolId || newDepartmentId !== existingSpecialization.departmentId) {
+            const course = await prisma.course.findUnique({ where: { id: newCourseId }, select: { campusId: true } });
+            if (!course) {
+                const error = new Error('Course not found');
+                error.statusCode = 404;
+                throw error;
+            }
+            await assertSchoolPlacement({ campusId: course.campusId, schoolId: newSchoolId, departmentId: newDepartmentId });
         }
 
         // Track changes
